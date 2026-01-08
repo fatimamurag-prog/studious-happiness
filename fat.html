@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Budget / Expense Tracker</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; padding: 20px; background: #f4f4f4; }
+    .app {
+      max-width: 900px; margin: 0 auto; background: #fff; padding: 20px;
+      border-radius: 6px; box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    }
+    h1, h2 { text-align: center; margin-top: 0; }
+
+    /* form */
+    #entry-form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+    .form-group { flex: 1 1 160px; display: flex; flex-direction: column; }
+    label { margin-bottom: 4px; font-size: 14px; }
+    input, select {
+      padding: 6px 8px; border-radius: 4px; border: 1px solid #ccc;
+    }
+    button {
+      padding: 8px 12px; border: none; border-radius: 4px;
+      cursor: pointer; font-size: 14px;
+    }
+    #save-btn { background: #007bff; color: #fff; }
+    #cancel-edit-btn { background: #6c757d; color: #fff; }
+    .hidden { display: none; }
+
+    /* summary */
+    .summary {
+      display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;
+      margin-bottom: 15px;
+    }
+    .summary-card {
+      background: #f8f9fa; padding: 10px 15px; border-radius: 4px;
+      min-width: 150px; text-align: center; border: 1px solid #ddd;
+    }
+    .summary-card span { display: block; font-weight: bold; margin-top: 4px; }
+    .income { color: #198754; }
+    .expense { color: #dc3545; }
+    .balance { color: #0d6efd; }
+
+    /* table */
+    table { width: 100%; border-collapse: collapse; }
+    thead { background: #007bff; color: #fff; }
+    th, td { padding: 8px; border: 1px solid #ddd; text-align: center; }
+    .action-btn {
+      padding: 4px 8px; margin: 0 2px; border-radius: 4px;
+      border: none; cursor: pointer; font-size: 12px;
+    }
+    .edit-btn { background: #ffc107; }
+    .delete-btn { background: #dc3545; color: #fff; }
+
+    @media (max-width: 600px) {
+      #entry-form { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Budget / Expense Tracker</h1>
+
+    <!-- CRUD form -->
+    <form id="entry-form">
+      <div class="form-group">
+        <label for="date">Date</label>
+        <input type="date" id="date" required />
+      </div>
+
+      <div class="form-group">
+        <label for="type">Type</label>
+        <select id="type" required>
+          <option value="income">Income</option>
+          <option value="expense" selected>Expense</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="category">Category</label>
+        <input type="text" id="category" placeholder="Food, Transport..." required />
+      </div>
+
+      <div class="form-group">
+        <label for="description">Description</label>
+        <input type="text" id="description" placeholder="Short note" required />
+      </div>
+
+      <div class="form-group">
+        <label for="amount">Amount</label>
+        <input type="number" id="amount" step="0.01" min="0" required />
+      </div>
+
+      <button type="submit" id="save-btn">Add Entry</button>
+      <button type="button" id="cancel-edit-btn" class="hidden">Cancel Edit</button>
+    </form>
+
+    <!-- budget summary -->
+    <div class="summary">
+      <div class="summary-card income">
+        Income
+        <span>₱<span id="total-income">0.00</span></span>
+      </div>
+      <div class="summary-card expense">
+        Expenses
+        <span>₱<span id="total-expense">0.00</span></span>
+      </div>
+      <div class="summary-card balance">
+        Balance
+        <span>₱<span id="balance">0.00</span></span>
+      </div>
+    </div>
+
+    <!-- entries table -->
+    <h2>Entries</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Type</th>
+          <th>Category</th>
+          <th>Description</th>
+          <th>Amount (₱)</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="entries-body">
+        <!-- rows added by JavaScript -->
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    // DOM
+    const form = document.getElementById('entry-form');
+    const dateInput = document.getElementById('date');
+    const typeInput = document.getElementById('type');
+    const categoryInput = document.getElementById('category');
+    const descriptionInput = document.getElementById('description');
+    const amountInput = document.getElementById('amount');
+    const entriesBody = document.getElementById('entries-body');
+    const totalIncomeSpan = document.getElementById('total-income');
+    const totalExpenseSpan = document.getElementById('total-expense');
+    const balanceSpan = document.getElementById('balance');
+    const saveBtn = document.getElementById('save-btn');
+    const cancelEditBtn = document.getElementById('cancel-edit-btn');
+
+    // state
+    let entries = [];
+    let editingId = null;
+
+    // load saved data
+    window.addEventListener('load', () => {
+      const stored = localStorage.getItem('budgetEntries');
+      if (stored) {
+        entries = JSON.parse(stored);
+      }
+      renderEntries();
+    });
+
+    function saveToLocalStorage() {
+      localStorage.setItem('budgetEntries', JSON.stringify(entries));
+    }
+
+    function clearForm() {
+      dateInput.value = '';
+      typeInput.value = 'expense';
+      categoryInput.value = '';
+      descriptionInput.value = '';
+      amountInput.value = '';
+      editingId = null;
+      saveBtn.textContent = 'Add Entry';
+      cancelEditBtn.classList.add('hidden');
+    }
+
+    // CREATE + UPDATE
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      const date = dateInput.value;
+      const type = typeInput.value;
+      const category = categoryInput.value.trim();
+      const description = descriptionInput.value.trim();
+      const amount = parseFloat(amountInput.value);
+
+      if (!date || !category || !description || isNaN(amount)) {
+        alert('Please fill in all fields correctly.');
+        return;
+      }
+
+      if (editingId === null) {
+        const entry = {
+          id: Date.now(),
+          date,
+          type,
+          category,
+          description,
+          amount
+        };
+        entries.push(entry);
+      } else {
+        entries = entries.map((e) =>
+          e.id === editingId ? { ...e, date, type, category, description, amount } : e
+        );
+      }
+
+      saveToLocalStorage();
+      renderEntries();
+      clearForm();
+    });
+
+    // READ
+    function renderEntries() {
+      entriesBody.innerHTML = '';
+
+      entries.forEach((entry) => {
+        const tr = document.createElement('tr');
+
+        tr.innerHTML = `
+          <td>${entry.date}</td>
+          <td>${entry.type}</td>
+          <td>${entry.category}</td>
+          <td>${entry.description}</td>
+          <td>${entry.amount.toFixed(2)}</td>
+          <td>
+            <button class="action-btn edit-btn" data-id="${entry.id}">Edit</button>
+            <button class="action-btn delete-btn" data-id="${entry.id}">Delete</button>
+          </td>
+        `;
+
+        entriesBody.appendChild(tr);
+      });
+
+      updateSummary();
+    }
+
+    // UPDATE + DELETE buttons
+    entriesBody.addEventListener('click', (e) => {
+      if (e.target.classList.contains('edit-btn')) {
+        const id = Number(e.target.dataset.id);
+        const entry = entries.find((x) => x.id === id);
+        if (!entry) return;
+
+        dateInput.value = entry.date;
+        typeInput.value = entry.type;
+        categoryInput.value = entry.category;
+        descriptionInput.value = entry.description;
+        amountInput.value = entry.amount;
+
+        editingId = id;
+        saveBtn.textContent = 'Update Entry';
+        cancelEditBtn.classList.remove('hidden');
+      }
+
+      if (e.target.classList.contains('delete-btn')) {
+        const id = Number(e.target.dataset.id);
+        entries = entries.filter((x) => x.id !== id);
+        saveToLocalStorage();
+        renderEntries();
+      }
+    });
+
+    // cancel edit
+    cancelEditBtn.addEventListener('click', clearForm);
+
+    // summary calculations
+    function updateSummary() {
+      let income = 0;
+      let expense = 0;
+
+      entries.forEach((e) => {
+        if (e.type === 'income') {
+          income += e.amount;
+        } else {
+          expense += e.amount;
+        }
+      });
+
+      const balance = income - expense;
+
+      totalIncomeSpan.textContent = income.toFixed(2);
+      totalExpenseSpan.textContent = expense.toFixed(2);
+      balanceSpan.textContent = balance.toFixed(2);
+    }
+  </script>
+</body>
+</html>
